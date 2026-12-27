@@ -6,6 +6,8 @@ local jump = require("neoagent.jump")
 local sessions = require("neoagent.sessions")
 local integrations = require("neoagent.integrations")
 local graphics = require("neoagent.graphics")
+local skills = require("neoagent.skills")
+local todos = require("neoagent.todos")
 
 local M = {}
 
@@ -48,6 +50,14 @@ function M.jump()
   jump.open_picker()
 end
 
+function M.skills()
+  skills.open_picker({ replace_dollar = false, return_insert = true })
+end
+
+function M.todos()
+  todos.toggle_popup()
+end
+
 function M.verbosity(level)
   if level and level ~= "" then
     if not state_mod.set_verbosity(level) then
@@ -84,7 +94,7 @@ function M.open_neogit()
 end
 
 function M.status()
-  rpc.request("initialize", {}, function(err, info)
+  rpc.request("initialize", { cwd = state_mod.state.launch_cwd or vim.fn.getcwd() }, function(err, info)
     if err or not info then
       vim.notify("NeoAgent core unavailable: " .. tostring(err), vim.log.levels.ERROR)
       return
@@ -97,6 +107,7 @@ function M.status()
       "Graphics     : " .. (cap.supported and ("Kitty protocol (" .. cap.reason .. ")") or ("Disabled (" .. cap.reason .. ")")),
       "Clipboard    : " .. tostring(info.clipboard and info.clipboard.backend or "unknown"),
       "Mermaid CLI  : " .. (info.mermaid_cli and "installed (PNG + Unicode)" or "not found (using fast Rust Unicode fallback)"),
+      "Skills dir   : " .. tostring(info.skills_dir or "~/.agents/skills") .. " (" .. tostring(info.skills_count or 0) .. " discovered)",
       "",
       "Providers:",
     }

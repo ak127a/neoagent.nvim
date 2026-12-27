@@ -56,7 +56,7 @@ impl DeepSeekProvider {
             "content": format!(
                 "You are NeoAgent, a concise, accurate coding assistant running inside Neovim. \
                  Workspace root: {}. Prefer crisp markdown, GFM tables, and Mermaid diagrams when helpful. \
-                 Use the provided workspace tools to inspect or edit files before making claims.",
+                 Use the provided workspace tools to inspect or edit files before making claims, and call `update_todos` on multi-step tasks so the user can track progress.",
                 ctx.session.cwd
             )
         })];
@@ -88,17 +88,17 @@ impl DeepSeekProvider {
             user_text.push_str(&img_notes.join("\n"));
         }
 
-        // The current user message was already persisted before run_prompt if called via main;
-        // ensure it is at the end if not already the final message.
-        let needs_append = messages
-            .last()
-            .and_then(|v| v.get("role").and_then(|r| r.as_str()))
-            != Some("user");
-        if needs_append {
-            messages.push(json!({
-                "role": "user",
-                "content": user_text,
-            }));
+        // Replace the just-persisted user message content with `user_text` so resolved
+        // `$skill` instructions and attachment notes are always delivered to DeepSeek.
+        if let Some(last) = messages.last_mut() {
+            if last.get("role").and_then(|r| r.as_str()) == Some("user") {
+                last["content"] = json!(user_text);
+            } else {
+                messages.push(json!({
+                    "role": "user",
+                    "content": user_text,
+                }));
+            }
         }
 
         let mut full_text = String::new();
@@ -311,6 +311,32 @@ impl DeepSeekProvider {
                         "User denied tool execution.".to_string(),
                         preview_diff,
                     )
+                } else if name == "update_todos" {
+                    let items: Vec<Value> = args
+                        .get("items")
+                        .and_then(|v| v.as_array())
+                        .cloned()
+                        .unwrap_or_default()
+                        .into_iter()
+                        .enumerate()
+                        .map(|(idx, mut it)| {
+                            if it.get("id").is_none() {
+                                it["id"] = json!(format!("ds-{}", idx + 1));
+                            }
+                            it
+                        })
+                        .collect();
+                    let count = items.len();
+                    let _ = ctx.events.send(RpcNotification::new(
+                        "turn/todos",
+                        json!({
+                            "session_id": ctx.session.id,
+                            "turn_id": ctx.turn_id,
+                            "provider": "deepseek",
+                            "items": items,
+                        }),
+                    ));
+                    ("ok".to_string(), format!("Updated todo list ({} items).", count), None)
                 } else {
                     match tools::execute_tool(&ctx.session.cwd, &name, &args).await {
                         Ok(exec) => ("ok".to_string(), exec.output, exec.diff.or(preview_diff)),

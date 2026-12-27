@@ -14,6 +14,8 @@ Because it runs directly inside your real Neovim instance (either via `:Agent` o
   - **Expand / Collapse**: Press `za` or click the `+` / `−` icon with your mouse.
   - **Jump Palette** (`gj` or `:AgentJump`): Jump straight to any user prompt, assistant reply, tool call, table, Mermaid diagram, image, or code block — plus `]]`/`[[`, `]t`/`[t`, `]b`/`[b` Vim motions.
   - **Sessions**: Copy session ID (`yi` / `:AgentCopySession`) and resume sessions across SQLite + live provider threads (`gr` / `:AgentResume`).
+  - **Skills Invocation (`$skill-name`)**: Automatically discovers skills from `~/.agents/skills/<name>/SKILL.md` (plus project-local `.agents/skills`). Type `$` in the prompt composer (or press `gs` / `:AgentSkills`) to pick a skill; invoking `$skill-name` injects the skill instructions seamlessly across `agy`, `codex`, and `deepseek`.
+  - **Live Todo List Bar & Popup**: Whenever a model emits a todo/plan list (`agy` ACP `plan`, `codex` `turn/plan/updated`, or `deepseek` `update_todos`), the bottom bar shows live progress (`☑ Todos 2/5 · ▸ Active step`) with **`gt`** (Normal) / **`<C-t>`** (Insert) / `:AgentTodos` to expand the full checklist in a centered floating popup.
 - **Rich Blocks & Slack-Ready Copy**:
   - **Tables**: Rendered inline with crisp Unicode box-drawing borders (`┌─┬─┐`). Pressing `gy` copies **rich HTML (`<table>`) + GFM Markdown** to your OS clipboard so pasting into **Slack** renders as a native table! (`gY` copies plain GFM Markdown.)
   - **Mermaid Diagrams**: Rendered asynchronously to retina PNG via `mmdc` (when installed) for inline Kitty graphics, AND rendered instantaneously via a built-in native Rust Mermaid-to-Unicode renderer (flowcharts & sequence diagrams) as a zero-lag fallback.
@@ -95,6 +97,8 @@ All standard Neovim motions and searches (`/`, `?`, `n`, `N`, `gg`, `G`, `v`/`y`
 | Transcript | `gY` | Copy raw Markdown / Mermaid source |
 | Transcript | `gv` | Cycle verbosity (`low` → `normal` → `high`) |
 | Transcript | `gj` | Open OpenCode-style section jump picker |
+| Transcript | `gs` | Open `$skill` picker (`~/.agents/skills`) |
+| Transcript / Composer | `gt` (Normal) / `<C-t>` (Insert) | Expand / close live todo list popup |
 | Transcript | `]]` / `[[` | Jump to next / previous turn |
 | Transcript | `]t` / `[t` | Jump to next / previous tool call |
 | Transcript | `]b` / `[b` | Jump to next / previous table / diagram / image / code block |
@@ -102,6 +106,7 @@ All standard Neovim motions and searches (`/`, `?`, `n`, `N`, `gg`, `G`, `v`/`y`
 | Transcript | `gr` | Open session resume picker |
 | Transcript | `gp` / `gm` | Switch provider / switch model |
 | Composer | `<CR>` (Normal) / `<C-s>` (Insert) | Send prompt |
+| Composer | `$` (Insert) | Auto-open `$skill` completion picker from `~/.agents/skills` |
 | Composer | `<C-v>` | Paste image from OS clipboard as attachment |
 | Composer | `<C-k>` | Return to transcript in Normal mode |
 | Either | `<C-c>` | Cancel streaming turn |
@@ -115,9 +120,11 @@ All standard Neovim motions and searches (`/`, `?`, `n`, `N`, `gg`, `G`, `v`/`y`
 - `:AgentResume [session_id]` — Resume a session (picker or direct ID)
 - `:AgentCopySession` — Copy current session ID
 - `:AgentJump` — Open section jump picker
+- `:AgentSkills` — Pick a `$skill` from `~/.agents/skills` (or `.agents/skills`)
+- `:AgentTodos` — Expand / close the live todo list popup
 - `:AgentVerbosity [low|normal|high]` — Set or cycle verbosity
 - `:AgentPasteImage` — Attach clipboard image
 - `:AgentProvider [agy|codex|deepseek]` — Switch provider
 - `:AgentModel [model]` — Switch model
 - `:AgentGit` — Open Neogit for the agent's launch folder
-- `:AgentStatus` — Inspect providers, graphics, and clipboard status
+- `:AgentStatus` — Inspect providers, skills, graphics, and clipboard status

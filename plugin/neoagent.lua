@@ -42,6 +42,14 @@ vim.api.nvim_create_user_command("AgentJump", function()
   require("neoagent").jump()
 end, { desc = "Open OpenCode-style section jump picker" })
 
+vim.api.nvim_create_user_command("AgentSkills", function()
+  require("neoagent").skills()
+end, { desc = "Pick a $skill from ~/.agents/skills to invoke" })
+
+vim.api.nvim_create_user_command("AgentTodos", function()
+  require("neoagent").todos()
+end, { desc = "Toggle the expanded todo list popup" })
+
 vim.api.nvim_create_user_command("AgentVerbosity", function(cmd)
   local lvl = cmd.args ~= "" and vim.trim(cmd.args) or nil
   require("neoagent").verbosity(lvl)

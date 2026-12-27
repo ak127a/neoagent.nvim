@@ -644,6 +644,53 @@ impl CodexProcess {
                     }
                 }
             }
+            "turn/plan/updated" | "plan/updated" => {
+                if let Some(plan) = params
+                    .get("plan")
+                    .or_else(|| params.get("entries"))
+                    .or_else(|| params.get("items"))
+                    .and_then(|v| v.as_array())
+                {
+                    let items: Vec<Value> = plan
+                        .iter()
+                        .enumerate()
+                        .filter_map(|(idx, e)| {
+                            let content = e
+                                .get("step")
+                                .or_else(|| e.get("content"))
+                                .or_else(|| e.get("text"))
+                                .and_then(|v| v.as_str())?;
+                            let raw_status = e
+                                .get("status")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or("pending")
+                                .to_lowercase();
+                            let status = match raw_status.as_str() {
+                                "completed" | "done" | "finished" => "completed",
+                                "in_progress" | "inprogress" | "running" | "active" => "in_progress",
+                                _ => "pending",
+                            };
+                            Some(json!({
+                                "id": format!("codex-{}", idx + 1),
+                                "content": content,
+                                "status": status,
+                                "priority": e.get("priority").and_then(|v| v.as_str()).unwrap_or("medium"),
+                            }))
+                        })
+                        .collect();
+                    if !items.is_empty() {
+                        let _ = sink.events.send(RpcNotification::new(
+                            "turn/todos",
+                            json!({
+                                "session_id": sink.session_id,
+                                "turn_id": sink.turn_id,
+                                "provider": "codex",
+                                "items": items,
+                            }),
+                        ));
+                    }
+                }
+            }
             "thread/tokenUsage/updated" => {
                 let usage = params.get("tokenUsage").unwrap_or(&params);
                 let _ = sink.events.send(RpcNotification::new(

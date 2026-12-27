@@ -6,6 +6,8 @@ local graphics = require("neoagent.graphics")
 local jump = require("neoagent.jump")
 local sessions = require("neoagent.sessions")
 local integrations = require("neoagent.integrations")
+local skills = require("neoagent.skills")
+local todos = require("neoagent.todos")
 
 local M = {}
 
@@ -59,11 +61,12 @@ function M.refresh_chrome()
       att_str = "  " .. table.concat(chips, " ")
     end
     local hint = config.options.ui.show_hints
-        and "  <CR>/<C-s> send · <C-v> paste-img · <C-k> transcript · gj jump · gv verbosity"
+        and "  <CR>/<C-s> send · $ skill · <C-v> paste-img · <C-k> transcript · gt todos"
       or ""
     local bar = string.format("  ▸ Prompt%s%%=%s  ", att_str, hint)
     pcall(function()
       vim.wo[st.composer_win].winbar = bar
+      vim.wo[st.composer_win].statusline = todos.format_bottom_bar()
     end)
   end
 end
@@ -251,6 +254,19 @@ local function ensure_notification_handlers()
       st.tokens.output = (st.tokens.output or 0) + (params.output_tokens or 0)
       st.tokens.cached = (st.tokens.cached or 0) + (params.cached_tokens or 0)
       M.refresh_chrome()
+    elseif method == "turn/todos" then
+      todos.update(params.items or {})
+      M.refresh_chrome()
+    elseif method == "skills/invoked" then
+      local names = {}
+      for _, s in ipairs(params.skills or {}) do
+        if s.name then
+          table.insert(names, "$" .. s.name)
+        end
+      end
+      if #names > 0 then
+        vim.notify("Invoked skill: " .. table.concat(names, ", "), vim.log.levels.INFO)
+      end
     elseif method == "turn/completed" then
       st.streaming_turn_id = nil
       if params.status == "error" then
@@ -359,6 +375,12 @@ function M.send_from_composer()
       return
     elseif cmd == "jump" then
       jump.open_picker()
+      return
+    elseif cmd == "skills" then
+      skills.open_picker({ replace_dollar = false, return_insert = true })
+      return
+    elseif cmd == "todos" then
+      todos.toggle_popup()
       return
     elseif cmd == "resume" then
       sessions.open_resume_picker(true)
@@ -490,6 +512,14 @@ local function setup_transcript_keymaps(buf)
     jump.open_picker()
   end, "NeoAgent: jump to section")
 
+  map("n", km.skills_picker, function()
+    skills.open_picker({ replace_dollar = false, return_insert = true })
+  end, "NeoAgent: pick $skill from ~/.agents/skills")
+
+  map("n", km.toggle_todos, function()
+    todos.toggle_popup()
+  end, "NeoAgent: expand/close todo list popup")
+
   map("n", km.resume_session, function()
     sessions.open_resume_picker(true)
   end, "NeoAgent: resume session")
@@ -556,6 +586,14 @@ local function setup_composer_keymaps(buf)
 
   map("n", km.cancel, M.cancel_turn, "NeoAgent: cancel streaming")
   map("n", km.jump_picker, jump.open_picker, "NeoAgent: jump picker")
+  map("n", km.skills_picker, function()
+    skills.open_picker({ replace_dollar = false, return_insert = true })
+  end, "NeoAgent: pick $skill from ~/.agents/skills")
+  map("n", km.toggle_todos, todos.toggle_popup, "NeoAgent: expand/close todo list popup")
+  map("i", km.toggle_todos_insert, function()
+    vim.cmd("stopinsert")
+    todos.toggle_popup()
+  end, "NeoAgent: expand/close todo list popup")
   map("n", km.cycle_verbosity, function()
     local v = state_mod.cycle_verbosity()
     M.refresh()
@@ -658,6 +696,13 @@ function M.open(opts)
       integrations.sync_neogit_cwd()
     end,
   })
+  vim.api.nvim_create_autocmd("TextChangedI", {
+    group = aug,
+    buffer = cbuf,
+    callback = function()
+      skills.maybe_trigger_dollar_picker()
+    end,
+  })
   vim.api.nvim_create_autocmd("TabLeave", {
     group = aug,
     callback = function()
@@ -674,12 +719,16 @@ function M.open(opts)
       return
     end
 
-    rpc.request("initialize", {}, function(ierr, info)
+    rpc.request("initialize", { cwd = st.launch_cwd }, function(ierr, info)
       if not ierr and info then
         st.providers_info = info.providers or {}
         st.clipboard_caps = info.clipboard or {}
         st.has_mmdc = info.mermaid_cli == true
+        st.skills_dir = info.skills_dir
       end
+      skills.refresh(function()
+        M.refresh_chrome()
+      end)
       if opts.resume_id and opts.resume_id ~= "" then
         sessions.resume_by_id(opts.resume_id, st.provider)
       else
@@ -706,6 +755,8 @@ end
 function M.close()
   graphics.close_popup()
   graphics.clear_all()
+  todos.close_popup()
+  skills.close_picker()
   local st = state_mod.state
   if st.composer_win and vim.api.nvim_win_is_valid(st.composer_win) then
     pcall(vim.api.nvim_win_close, st.composer_win, true)

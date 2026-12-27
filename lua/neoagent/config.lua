@@ -57,6 +57,11 @@ M.defaults = {
     sync_tab_cwd = true,
   },
 
+  -- Skills discovery (~/.agents/skills and <cwd>/.agents/skills) invoked via `$skill-name`
+  skills = {
+    auto_popup = true,
+  },
+
   -- Keymaps active inside NeoAgent buffers (never overrides `<leader>gg`!)
   keymaps = {
     send_normal = "<CR>",
@@ -68,6 +73,9 @@ M.defaults = {
     copy_session_id = "yi",
     cycle_verbosity = "gv",
     jump_picker = "gj",
+    skills_picker = "gs",
+    toggle_todos = "gt",
+    toggle_todos_insert = "<C-t>",
     resume_session = "gr",
     switch_provider = "gp",
     switch_model = "gm",

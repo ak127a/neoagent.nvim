@@ -99,6 +99,33 @@ pub fn deepseek_tool_schemas() -> Value {
                     "required": ["command"]
                 }
             }
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "update_todos",
+                "description": "Create or update the structured task todo list displayed in the user's bottom bar for multi-step work.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "items": {
+                            "type": "array",
+                            "description": "Full ordered list of todo items",
+                            "items": {
+                                "type": "object",
+                                "properties": {
+                                    "id": { "type": "string" },
+                                    "content": { "type": "string" },
+                                    "status": { "type": "string", "enum": ["pending", "in_progress", "completed"] },
+                                    "priority": { "type": "string", "enum": ["low", "medium", "high"] }
+                                },
+                                "required": ["content", "status"]
+                            }
+                        }
+                    },
+                    "required": ["items"]
+                }
+            }
         }
     ])
 }
@@ -149,6 +176,18 @@ pub fn summarize_tool_call(tool_name: &str, args: &Value) -> (String, String, Op
                 cmd.to_string()
             };
             (format!("Bash: {}", short), cmd.to_string(), None)
+        }
+        "update_todos" => {
+            let count = args
+                .get("items")
+                .and_then(|v| v.as_array())
+                .map(|a| a.len())
+                .unwrap_or(0);
+            (
+                format!("Update todos ({} items)", count),
+                format!("{} items", count),
+                None,
+            )
         }
         other => (other.to_string(), args.to_string(), None),
     }

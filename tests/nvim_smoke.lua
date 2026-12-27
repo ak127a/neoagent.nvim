@@ -10,11 +10,22 @@ local function assert_ok(cond, msg)
   print("PASS: " .. msg)
 end
 
--- Isolate test SQLite DB in a temp directory
+-- Isolate test SQLite DB and test ~/.agents/skills dir in temp directories
 local tmp_dir = vim.fn.tempname()
 vim.fn.mkdir(tmp_dir, "p")
+local skills_dir = tmp_dir .. "/skills"
+vim.fn.mkdir(skills_dir .. "/review-pr", "p")
+vim.fn.writefile({
+  "---",
+  "name: review-pr",
+  "description: Review pull requests for edge cases",
+  "---",
+  "Check tests, error paths, and security invariants.",
+}, skills_dir .. "/review-pr/SKILL.md")
+
 vim.env.NEOAGENT_DATA_DIR = tmp_dir
 vim.env.NEOAGENT_CACHE_DIR = tmp_dir
+vim.env.NEOAGENT_SKILLS_DIR = skills_dir
 
 local neoagent = require("neoagent")
 local rpc = require("neoagent.rpc")
@@ -151,6 +162,50 @@ assert_ok(lerr == nil and lres and #lres.sessions >= 1, "SQLite session/list ret
 
 local rerr, rres = rpc.request_sync("session/resume", { session_id = sid, provider = "agy", cwd = plugin_root }, 4000)
 assert_ok(rerr == nil and rres and rres.session.id == sid, "SQLite session/resume loaded session " .. sid)
+
+-- 11. Verify ~/.agents/skills discovery and `$skill-name` prompt resolution
+local serr, sres = rpc.request_sync("skills/list", { cwd = plugin_root }, 4000)
+assert_ok(serr == nil and sres and #sres.skills == 1, "Discovered skill from ~/.agents/skills via skills/list")
+assert_ok(sres.skills[1].name == "review-pr", "Skill name parsed from YAML frontmatter: review-pr")
+
+local res_err, res_out = rpc.request_sync("skills/resolve", {
+  text = "Please run $review-pr on core/src/main.rs",
+  cwd = plugin_root,
+}, 4000)
+assert_ok(res_err == nil and res_out and #res_out.invoked == 1, "$review-pr skill resolved cleanly")
+assert_ok(
+  res_out.augmented_prompt:find("Check tests, error paths, and security invariants.", 1, true) ~= nil,
+  "Skill instructions injected into augmented prompt"
+)
+assert_ok(
+  res_out.augmented_prompt:find("$review-pr", 1, true) ~= nil,
+  "Original $review-pr prompt preserved"
+)
+
+-- 12. Verify bottom-bar todo display and floating popup expansion (`gt` / `:AgentTodos`)
+local todos = require("neoagent.todos")
+local ui = require("neoagent.ui")
+todos.update({
+  { id = "1", content = "Scan ~/.agents/skills", status = "completed" },
+  { id = "2", content = "Wire ACP plan updates", status = "in_progress", priority = "high" },
+  { id = "3", content = "Push changes to GitHub", status = "pending" },
+})
+ui.refresh_chrome()
+
+local bottom_bar = vim.wo[state_mod.state.composer_win].statusline
+assert_ok(bottom_bar:find("Todos 1/3", 1, true) ~= nil, "Bottom bar displays todo progress (1/3)")
+assert_ok(bottom_bar:find("Wire ACP plan updates", 1, true) ~= nil, "Bottom bar displays active in_progress todo")
+assert_ok(bottom_bar:find("[gt] expand todos", 1, true) ~= nil, "Bottom bar shows [gt] popup shortcut")
+
+todos.toggle_popup()
+local cur_buf = vim.api.nvim_get_current_buf()
+assert_ok(vim.bo[cur_buf].filetype == "neoagent_todos", "Todo popup opened on toggle")
+local popup_txt = table.concat(vim.api.nvim_buf_get_lines(cur_buf, 0, -1, false), "\n")
+assert_ok(popup_txt:find("✓ 1. Scan ~/.agents/skills", 1, true) ~= nil, "Popup renders completed todo item")
+assert_ok(popup_txt:find("▸ 2. Wire ACP plan updates", 1, true) ~= nil, "Popup renders in-progress todo item")
+assert_ok(popup_txt:find("○ 3. Push changes to GitHub", 1, true) ~= nil, "Popup renders pending todo item")
+todos.toggle_popup()
+assert_ok(vim.bo[vim.api.nvim_get_current_buf()].filetype ~= "neoagent_todos", "Todo popup closed cleanly on second toggle")
 
 rpc.stop()
 print("ALL NEOAGENT.NVIM E2E TESTS PASSED!")

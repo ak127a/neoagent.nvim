@@ -2,6 +2,7 @@ mod clipboard;
 mod protocol;
 mod providers;
 mod render;
+mod skills;
 mod store;
 mod tools;
 
@@ -43,11 +44,17 @@ async fn main() -> Result<()> {
         return Ok(());
     }
     if args.iter().any(|a| a == "--check") {
+        let cwd = std::env::current_dir()
+            .ok()
+            .map(|d| d.to_string_lossy().to_string());
+        let discovered_skills = skills::discover_skills(cwd.as_deref());
         let info = json!({
             "version": env!("CARGO_PKG_VERSION"),
             "providers": discover_providers(),
             "clipboard": clipboard::detect_capabilities(),
             "mermaid_cli": render::has_mmdc(),
+            "skills_dir": skills::user_skills_dir().map(|p| p.to_string_lossy().to_string()),
+            "skills_count": discovered_skills.len(),
         });
         println!("{}", serde_json::to_string_pretty(&info)?);
         return Ok(());
@@ -135,12 +142,48 @@ async fn main() -> Result<()> {
 async fn handle_request(state: Arc<AppState>, req: RpcRequest) -> Result<Value> {
     let p = req.params;
     match req.method.as_str() {
-        "initialize" => Ok(json!({
-            "version": env!("CARGO_PKG_VERSION"),
-            "providers": discover_providers(),
-            "clipboard": clipboard::detect_capabilities(),
-            "mermaid_cli": render::has_mmdc(),
-        })),
+        "initialize" => {
+            let cwd = p.get("cwd").and_then(|v| v.as_str());
+            let found_skills = skills::discover_skills(cwd);
+            Ok(json!({
+                "version": env!("CARGO_PKG_VERSION"),
+                "providers": discover_providers(),
+                "clipboard": clipboard::detect_capabilities(),
+                "mermaid_cli": render::has_mmdc(),
+                "skills_dir": skills::user_skills_dir().map(|d| d.to_string_lossy().to_string()),
+                "skills_count": found_skills.len(),
+            }))
+        }
+
+        "skills/list" => {
+            let cwd = p.get("cwd").and_then(|v| v.as_str());
+            let list = skills::discover_skills(cwd);
+            Ok(json!({
+                "skills": list,
+                "skills_dir": skills::user_skills_dir().map(|d| d.to_string_lossy().to_string()),
+            }))
+        }
+
+        "skills/get" => {
+            let name = p
+                .get("name")
+                .and_then(|v| v.as_str())
+                .ok_or_else(|| anyhow::anyhow!("missing skill name"))?;
+            let cwd = p.get("cwd").and_then(|v| v.as_str());
+            let detail = skills::load_skill(name, cwd)
+                .ok_or_else(|| anyhow::anyhow!("skill '{}' not found in ~/.agents/skills", name))?;
+            Ok(serde_json::to_value(detail)?)
+        }
+
+        "skills/resolve" => {
+            let text = p.get("text").and_then(|v| v.as_str()).unwrap_or("");
+            let cwd = p.get("cwd").and_then(|v| v.as_str());
+            let resolved = skills::resolve_prompt_skills(text, cwd);
+            Ok(json!({
+                "invoked": resolved.invoked,
+                "augmented_prompt": resolved.augmented_prompt,
+            }))
+        }
 
         "provider/status" => Ok(json!({
             "providers": discover_providers(),
@@ -391,6 +434,25 @@ async fn handle_request(state: Arc<AppState>, req: RpcRequest) -> Result<Value> 
                 }),
             ));
 
+            // Resolve any `$skill-name` invocations from ~/.agents/skills and <cwd>/.agents/skills
+            let resolved_skills = skills::resolve_prompt_skills(&text, Some(&session.cwd));
+            let invoked_names: Vec<String> = resolved_skills
+                .invoked
+                .iter()
+                .map(|s| s.name.clone())
+                .collect();
+            if !invoked_names.is_empty() {
+                let _ = state.event_tx.send(RpcNotification::new(
+                    "skills/invoked",
+                    json!({
+                        "session_id": session.id,
+                        "turn_id": turn_id,
+                        "skills": resolved_skills.invoked,
+                    }),
+                ));
+            }
+            let provider_prompt = resolved_skills.augmented_prompt;
+
             let st = Arc::clone(&state);
             let turn_id_bg = turn_id.clone();
             let sid_bg = session.id.clone();
@@ -399,7 +461,7 @@ async fn handle_request(state: Arc<AppState>, req: RpcRequest) -> Result<Value> 
                 let ctx = PromptContext {
                     session: session.clone(),
                     turn_id: turn_id_bg.clone(),
-                    text,
+                    text: provider_prompt,
                     attachments,
                     model,
                     thinking_level,

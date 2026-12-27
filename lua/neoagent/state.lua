@@ -49,6 +49,13 @@ M.state = {
   tokens = { input = 0, output = 0, cached = 0 },
   status_text = "Ready",
   spinner_idx = 1,
+
+  -- Discovered ~/.agents/skills + <cwd>/.agents/skills
+  skills = {},
+  skills_dir = nil,
+
+  -- Active structured todo list emitted by models/providers (agy plan, codex plan, deepseek update_todos)
+  todos = {},
 }
 
 function M.reset_session(session, messages)
@@ -57,6 +64,7 @@ function M.reset_session(session, messages)
   M.state.model = session.model or M.state.model
   M.state.auth_mode = session.auth_mode or M.state.auth_mode
   M.state.turns = {}
+  M.state.todos = {}
   M.state.streaming_turn_id = nil
   M.state.fold_overrides = {}
   M.state.tokens = { input = 0, output = 0, cached = 0 }

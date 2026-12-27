@@ -11,7 +11,7 @@ use tokio::process::{Child, ChildStdin, Command};
 use tokio::sync::{oneshot, Mutex};
 
 use crate::protocol::{RpcNotification, SessionRecord, ToolCallRecord};
-use crate::providers::{emit_notice, extract_text_from_value, PromptContext};
+use crate::providers::{extract_text_from_value, PromptContext};
 
 /// Official Google Antigravity CLI ACP v1 provider (`agy acp`).
 ///
@@ -659,19 +659,36 @@ impl AgyProcess {
                 }
                 "plan" => {
                     if let Some(entries) = update.get("entries").and_then(|v| v.as_array()) {
-                        let lines: Vec<String> = entries
+                        let items: Vec<Value> = entries
                             .iter()
-                            .filter_map(|e| {
-                                let c = e.get("content").and_then(|v| v.as_str())?;
-                                let s = e
-                                    .get("status")
+                            .enumerate()
+                            .filter_map(|(idx, e)| {
+                                let content = e.get("content").and_then(|v| v.as_str())?;
+                                let status = normalize_todo_status(
+                                    e.get("status").and_then(|v| v.as_str()).unwrap_or("pending"),
+                                );
+                                let priority = e
+                                    .get("priority")
                                     .and_then(|v| v.as_str())
-                                    .unwrap_or("pending");
-                                Some(format!("[{}] {}", s, c))
+                                    .unwrap_or("medium");
+                                Some(json!({
+                                    "id": format!("agy-{}", idx + 1),
+                                    "content": content,
+                                    "status": status,
+                                    "priority": priority,
+                                }))
                             })
                             .collect();
-                        if !lines.is_empty() {
-                            emit_notice(&sink.events, "agy", "info", lines.join(" · "));
+                        if !items.is_empty() {
+                            let _ = sink.events.send(RpcNotification::new(
+                                "turn/todos",
+                                json!({
+                                    "session_id": sink.session_id,
+                                    "turn_id": sink.turn_id,
+                                    "provider": "agy",
+                                    "items": items,
+                                }),
+                            ));
                         }
                     }
                 }
@@ -756,3 +773,12 @@ fn map_agy_auth_error(err: anyhow::Error) -> anyhow::Error {
     }
     err
 }
+
+fn normalize_todo_status(raw: &str) -> &'static str {
+    match raw.to_lowercase().as_str() {
+        "completed" | "done" | "finished" => "completed",
+        "in_progress" | "inprogress" | "running" | "active" => "in_progress",
+        _ => "pending",
+    }
+}
+
