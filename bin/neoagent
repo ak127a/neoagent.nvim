@@ -1,0 +1,81 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Resolve plugin root (follows symlinks on Linux & macOS)
+SOURCE="${BASH_SOURCE[0]}"
+while [ -L "$SOURCE" ]; do
+  DIR="$(cd -P "$(dirname "$SOURCE")" >/dev/null 2>&1 && pwd)"
+  SOURCE="$(readlink "$SOURCE")"
+  [[ "$SOURCE" != /* ]] && SOURCE="$DIR/$SOURCE"
+done
+PLUGIN_ROOT="$(cd -P "$(dirname "$SOURCE")/.." >/dev/null 2>&1 && pwd)"
+
+PROVIDER=""
+MODEL=""
+RESUME_ID=""
+VERBOSITY=""
+LAUNCH_CWD="$(pwd)"
+
+usage() {
+  cat <<'EOF'
+neoagent — Fast Neovim-native AI coding agent (agy ACP, Codex app-server, DeepSeek API)
+
+Usage:
+  neoagent [options]
+
+Options:
+  -p, --provider <agy|codex|deepseek>   Select initial provider
+  -m, --model <model>                   Select initial model
+  -r, --resume <session-id>             Resume an existing session by ID
+  -v, --verbosity <low|normal|high>     Set initial transcript verbosity
+  --check                               Check providers, clipboard, and core binary status
+  -h, --help                            Show this help
+
+Launches Neovim with your existing config (preserving <leader>gg -> Neogit,
+colorscheme, and keymaps) directly into NeoAgent scoped to the current folder.
+EOF
+}
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    -p|--provider) PROVIDER="${2:-}"; shift 2 ;;
+    -m|--model) MODEL="${2:-}"; shift 2 ;;
+    -r|--resume) RESUME_ID="${2:-}"; shift 2 ;;
+    -v|--verbosity) VERBOSITY="${2:-}"; shift 2 ;;
+    --check)
+      exec "${PLUGIN_ROOT}/bin/neoagent-core" --check
+      ;;
+    -h|--help)
+      usage
+      exit 0
+      ;;
+    *)
+      echo "Unknown option: $1" >&2
+      usage >&2
+      exit 1
+      ;;
+  esac
+done
+
+if ! command -v nvim >/dev/null 2>&1; then
+  echo "Error: neovim (nvim) is required on PATH." >&2
+  exit 1
+fi
+
+# Build core binary automatically on first launch if missing
+if [ ! -x "${PLUGIN_ROOT}/bin/neoagent-core" ]; then
+  echo "Building neoagent-core (first launch)..."
+  "${PLUGIN_ROOT}/build.sh"
+fi
+
+export NEOAGENT_CORE_BIN="${PLUGIN_ROOT}/bin/neoagent-core"
+
+LUA_OPTS="cwd = vim.fn.fnamemodify([[${LAUNCH_CWD}]], ':p')"
+[ -n "$PROVIDER" ] && LUA_OPTS="${LUA_OPTS}, provider = [[${PROVIDER}]]"
+[ -n "$MODEL" ] && LUA_OPTS="${LUA_OPTS}, model = [[${MODEL}]]"
+[ -n "$RESUME_ID" ] && LUA_OPTS="${LUA_OPTS}, resume_id = [[${RESUME_ID}]]"
+[ -n "$VERBOSITY" ] && LUA_OPTS="${LUA_OPTS}, verbosity = [[${VERBOSITY}]]"
+
+exec nvim \
+  --cmd "set rtp+=${PLUGIN_ROOT}" \
+  -c "lua require('neoagent').open({ ${LUA_OPTS} })"

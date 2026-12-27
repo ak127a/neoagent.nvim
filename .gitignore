@@ -1,0 +1,6 @@
+/core/target/
+/bin/neoagent-core
+*.swp
+*.swo
+.DS_Store
+.neoagent/
